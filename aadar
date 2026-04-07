@@ -1,0 +1,237 @@
+<!DOCTYPE html><html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixel Crusade AAA</title>
+<style>
+body{margin:0;overflow:hidden;background:#000;font-family:monospace;}
+#ui{position:absolute;top:10px;left:10px;color:#fff;}
+.bar{width:200px;height:12px;background:#222;margin:5px 0;}
+.fill{height:100%;}
+#hp{background:#f44;width:100%;}
+#xp{background:#ff0;width:0%;}
+#comboUI{position:absolute;top:50px;left:20px;font-size:40px;color:#0ff;text-shadow:0 0 10px cyan;}
+#bossHP{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:400px;height:20px;background:#111;border:2px solid red;}
+#bossBar{height:100%;background:red;width:100%;}
+</style>
+</head>
+<body><div id="ui">
+HP<div class="bar"><div id="hp" class="fill"></div></div>
+XP<div class="bar"><div id="xp" class="fill"></div></div>
+LVL <span id="lvl">1</span>
+</div><div id="comboUI"></div>
+<div id="bossHP"><div id="bossBar"></div></div><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>
+// ================= SCENE =================
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,50,300);
+
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,1000);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x444444,1));
+
+const sun=new THREE.DirectionalLight(0xffffff,1);
+sun.position.set(50,100,50);
+scene.add(sun);
+
+// ================= FLOOR =================
+const floor=new THREE.Mesh(
+ new THREE.PlaneGeometry(1200,1200),
+ new THREE.MeshStandardMaterial({color:0x3cb043})
+);
+floor.rotation.x=-Math.PI/2;
+scene.add(floor);
+
+// ================= PLAYER =================
+const tex=new THREE.TextureLoader().load("girl.png");
+tex.magFilter=THREE.NearestFilter;
+
+const player=new THREE.Sprite(new THREE.SpriteMaterial({map:tex}));
+player.scale.set(4,4,1);
+player.position.set(0,2,0);
+scene.add(player);
+
+let velocity=new THREE.Vector3();
+let joyX=0, joyY=0;
+
+// ================= TREES =================
+function tree(x,z){
+ const trunk=new THREE.Mesh(
+  new THREE.CylinderGeometry(0.5,0.7,4),
+  new THREE.MeshStandardMaterial({color:0x5a3b1e})
+ );
+ const leaves=new THREE.Mesh(
+  new THREE.SphereGeometry(2.5,8,8),
+  new THREE.MeshStandardMaterial({color:0x1f8f3a})
+ );
+ trunk.position.set(x,2,z);
+ leaves.position.set(x,5,z);
+ scene.add(trunk,leaves);
+}
+for(let i=0;i<150;i++){
+ tree(Math.random()*800-400,Math.random()*800-400);
+}
+
+// ================= BIOMES =================
+const biomes=[
+ {x:-200,z:0,r:200,color:0x3cb043},
+ {x:200,z:0,r:200,color:0xd2b48c},
+ {x:0,z:200,r:200,color:0xffffff}
+];
+
+// ================= ENEMIES =================
+let enemies=[];
+const enemyTex=new THREE.TextureLoader().load("enemy.png");
+
+function spawnEnemies(){
+ const points=[
+  {x:20,z:20},{x:-30,z:40},{x:50,z:-20},{x:-20,z:-50}
+ ];
+ points.forEach(p=>{
+  const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:enemyTex}));
+  spr.scale.set(3,3,1);
+  spr.position.set(p.x,2,p.z);
+  scene.add(spr);
+  enemies.push({mesh:spr,hp:60,spawn:p});
+ });
+}
+spawnEnemies();
+
+// ================= BOSS =================
+let boss=null;
+function spawnBoss(){
+ const mesh=new THREE.Mesh(
+  new THREE.BoxGeometry(6,6,6),
+  new THREE.MeshStandardMaterial({color:0xaa0000})
+ );
+ mesh.position.set(0,3,-60);
+ scene.add(mesh);
+ boss={mesh,hp:500};
+}
+spawnBoss();
+
+// ================= PARTICLES =================
+function particles(x,z,color){
+ const geo=new THREE.BufferGeometry().setFromPoints(
+  Array.from({length:30},()=>new THREE.Vector3(x+Math.random(),Math.random()*2,z+Math.random()))
+ );
+ const mat=new THREE.PointsMaterial({color,size:0.2});
+ const p=new THREE.Points(geo,mat);
+ scene.add(p);
+ setTimeout(()=>scene.remove(p),500);
+}
+
+// ================= COMBAT =================
+let combo=0,comboTimer=0;
+let hp=100,xp=0;
+
+function attack(){
+ combo++; if(combo>3) combo=1;
+ comboTimer=30;
+
+ enemies.forEach((en,i)=>{
+  let d=player.position.distanceTo(en.mesh.position);
+  if(d<4){
+   en.hp-=20*combo;
+   particles(en.mesh.position.x,en.mesh.position.z,0xff0000);
+   en.mesh.scale.set(1.3,1.3,1.3);
+   setTimeout(()=>en.mesh.scale.set(1,1,1),100);
+
+   if(en.hp<=0){
+    scene.remove(en.mesh);
+    enemies.splice(i,1);
+    xp+=20;
+   }
+  }
+ });
+
+ if(boss){
+  let d=player.position.distanceTo(boss.mesh.position);
+  if(d<6){
+   boss.hp-=10;
+   particles(boss.mesh.position.x,boss.mesh.position.z,0xff00ff);
+   document.getElementById("bossBar").style.width=(boss.hp/500*100)+"%";
+  }
+ }
+}
+
+document.body.onclick=attack;
+
+// ================= SKILLS =================
+function dash(){
+ player.position.z-=5;
+ particles(player.position.x,player.position.z,0x00ffff);
+}
+window.addEventListener("keydown",e=>{
+ if(e.key==="q") dash();
+});
+
+// ================= AI =================
+function updateEnemies(){
+ enemies.forEach(en=>{
+  let dx=player.position.x-en.mesh.position.x;
+  let dz=player.position.z-en.mesh.position.z;
+  let dist=Math.hypot(dx,dz);
+
+  if(dist<15){
+   en.mesh.position.x+=dx*0.03;
+   en.mesh.position.z+=dz*0.03;
+  }else{
+   // return to spawn
+   en.mesh.position.x+=(en.spawn.x-en.mesh.position.x)*0.02;
+   en.mesh.position.z+=(en.spawn.z-en.mesh.position.z)*0.02;
+  }
+ });
+}
+
+// ================= CAMERA =================
+function updateCamera(){
+ camera.position.x+=(player.position.x-camera.position.x)*0.08;
+ camera.position.z+=(player.position.z+10-camera.position.z)*0.08;
+ camera.position.y=8;
+ camera.lookAt(player.position);
+}
+
+// ================= LOOP =================
+function animate(){
+ requestAnimationFrame(animate);
+
+ // movement (keyboard simple)
+ if(keys["w"]) joyY=-1;
+ if(keys["s"]) joyY=1;
+ if(keys["a"]) joyX=-1;
+ if(keys["d"]) joyX=1;
+
+ velocity.x+=joyX*0.1;
+ velocity.z+=joyY*0.1;
+ velocity.multiplyScalar(0.85);
+ player.position.add(velocity);
+
+ joyX=0; joyY=0;
+
+ updateEnemies();
+ updateCamera();
+
+ if(comboTimer>0) comboTimer--;
+ else combo=0;
+
+ document.getElementById("comboUI").innerText=combo>0?"COMBO x"+combo:"";
+
+ renderer.render(scene,camera);
+}
+animate();
+
+let keys={};
+window.addEventListener("keydown",e=>keys[e.key]=true);
+window.addEventListener("keyup",e=>keys[e.key]=false);
+
+// resize
+window.addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script></body>
+</html>
